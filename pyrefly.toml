@@ -6,6 +6,6 @@ untyped-def-behavior = "check-and-infer-return-type"
 bad-index = true
 bad-argument-type = true
 bad-argument-count = true
-bad-param-name-override = true
+bad-override-param-name = true
 bad-return = true
 missing-attribute = true

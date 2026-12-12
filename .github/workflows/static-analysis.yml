@@ -1,0 +1,65 @@
+name: Static analysis
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: python -m pip install -r requirements.txt
+      - name: Static analysis and pytest
+        shell: python
+        run: |
+          import os
+          import subprocess
+          from pathlib import Path
+
+          report = Path("report.md")
+          report.write_text(f"# ДЗ 6 · {os.environ['GITHUB_SHA']}\n\n", encoding="utf-8")
+
+          def check(command, allowed=(0,)):
+              print(f"::group::{command}", flush=True)
+              result = subprocess.run(command.split(), stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True)
+              print(result.stdout, "::endgroup::", sep="\n", flush=True)
+              with report.open("a", encoding="utf-8") as file:
+                  file.write(f"## `{command}` · код {result.returncode}\n\n")
+                  file.write(f"````text\n{result.stdout.rstrip()}\n````\n\n")
+              if result.returncode not in allowed:
+                  raise SystemExit(result.returncode)
+
+          check("black --check --diff src tests")
+          check("flake8 src --max-line-length=88 --extend-ignore=CCR001")
+          check("flake8 src --max-cognitive-complexity=7 --select=CCR001")
+          check("pyrefly check --config pyrefly.toml")
+          check("vulture src vulture_whitelist.py")
+          check("bandit -r src")
+          check("pytest -q -ra")
+          with report.open("a", encoding="utf-8") as file:
+              file.write("# Дополнительный анализ тестов · разбор в ANALYSIS.md\n\n")
+          check("vulture tests", allowed=(0, 3))
+          check("bandit -r tests", allowed=(0, 1))
+      - name: Publish report
+        if: always() && hashFiles('report.md') != ''
+        run: cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Prepare submission
+        run: |
+          mkdir "$RUNNER_TEMP/submission"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/submission"
+          cp report.md "$RUNNER_TEMP/submission/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: HW_6-LMS
+          path: ${{ runner.temp }}/submission/
+          include-hidden-files: true
+          if-no-files-found: error
